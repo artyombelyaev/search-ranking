@@ -1,0 +1,22 @@
+# Organizer data: never committed
+data/
+*.csv.gz
+
+# Full submissions are large; only packed top-10 txt files are committed
+submission*.csv
+submissions/*.csv
+
+# Feature caches and embeddings
+cache/
+*.parquet
+*.npy
+*.npz
+*.pkl
+models/
+
+# Environment
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.DS_Store
