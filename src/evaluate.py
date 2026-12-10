@@ -52,15 +52,19 @@ def log_scores(name, description, val_df, scores, split_name, frozen, base_name=
     return per_search
 
 
-def prepare_split(split_name="main", frozen=True, text=False):
-    """Load train, split by days, freeze history on validation, build features."""
+def prepare_split(split_name="main", frozen=True, groups=("raw",), text=False, extra_days=0):
+    """Load train, split by days, freeze history on validation, build features.
+
+    Features are built after freezing, so validation features see the same
+    shifted values as test features would.
+    """
     df = data.load("train", text=text)
     train_part, val_part = split(df, split_name)
     del df
     if frozen:
-        val_part = freeze_history(val_part, first_day=min(SPLITS[split_name][1]))
-    train_part, features = build_features(train_part)
-    val_part, _ = build_features(val_part)
+        val_part = freeze_history(val_part, first_day=min(SPLITS[split_name][1]), extra_days=extra_days)
+    train_part, features = build_features(train_part, groups)
+    val_part, _ = build_features(val_part, groups)
     return train_part, val_part, features
 
 
