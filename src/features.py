@@ -79,9 +79,22 @@ def add_search_user(df):
     return ["logcat_hours_rank", "logcat_hours_minus_min", "logcat_share_rank", "price_vs_user_median_rank"]
 
 
-TEXT_GROUPS = set()  # groups that need the query/title columns loaded
+def add_text(df):
+    """Query-title match features, read from the cache (see src/text_features.py)."""
+    from src.text_features import TEXT_FEATURES, load_text_features
+
+    part = "test" if df["day"].min() >= 8 else "train"
+    text = load_text_features(part)
+    merged = df[["search_id", "item_id"]].merge(text, on=["search_id", "item_id"], how="left", validate="one_to_one")
+    for col in TEXT_FEATURES:
+        df[col] = merged[col].to_numpy()
+    return list(TEXT_FEATURES)
+
+
+TEXT_GROUPS = set()  # groups that need the query/title columns in the frame (text features use their own cache)
 
 GROUPS = {
+    "text": add_text,
     "raw": add_raw,
     "search_pctr": add_search_pctr,
     "search_item": add_search_item,
