@@ -8,5 +8,6 @@ matplotlib==3.11.2
 pymorphy3==2.0.6
 pymorphy3-dicts-ru==2.4.417150.4580142
 pytest==8.4.2
+# only for src/embeddings.py: an experiment that is not part of the final model
 torch==2.11.0
 sentence-transformers==5.2.2
