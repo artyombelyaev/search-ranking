@@ -79,26 +79,69 @@ def add_search_user(df):
     return ["logcat_hours_rank", "logcat_hours_minus_min", "logcat_share_rank", "price_vs_user_median_rank"]
 
 
+def add_user_item(df):
+    """User x item: how this item fits the user's own history."""
+    # closeness to the price the user usually looks at in this category, in either direction
+    df["abs_price_vs_user_median"] = df["price_vs_user_logcat_median_7d"].abs()
+    # share of the user's views in the item's category that went to this very item
+    df["item_share_of_logcat_views"] = df["user_item_views_7d"] / df["user_logcat_views_7d"].where(
+        df["user_logcat_views_7d"] > 0)
+    df["item_viewed_last_24h"] = (df["user_item_hours_since_view"] <= 24).astype("float32")
+    return ["abs_price_vs_user_median", "item_share_of_logcat_views", "item_viewed_last_24h"]
+
+
+def _part(df):
+    return "test" if df["day"].min() >= 8 else "train"
+
+
+def _merge_cached(df, table, columns):
+    """Attach cached per-row features by (search_id, item_id)."""
+    merged = df[["search_id", "item_id"]].merge(table, on=["search_id", "item_id"], how="left",
+                                                 validate="one_to_one")
+    for col in columns:
+        df[col] = merged[col].to_numpy()
+    return list(columns)
+
+
+# Lemma-overlap features are in the cache but not in the model: without them
+# validation is the same (-0.0004 [-0.0016, +0.0008], 3 seeds), BM25 and the
+# character cosine carry the same signal.
+TEXT_UNUSED = ["overlap_cnt", "overlap_share", "title_share"]
+
+
 def add_text(df):
     """Query-title match features, read from the cache (see src/text_features.py)."""
     from src.text_features import TEXT_FEATURES, load_text_features
 
-    part = "test" if df["day"].min() >= 8 else "train"
-    text = load_text_features(part)
-    merged = df[["search_id", "item_id"]].merge(text, on=["search_id", "item_id"], how="left", validate="one_to_one")
-    for col in TEXT_FEATURES:
-        df[col] = merged[col].to_numpy()
-    return list(TEXT_FEATURES)
+    used = [c for c in TEXT_FEATURES if c not in TEXT_UNUSED]
+    return _merge_cached(df, load_text_features(_part(df)), used)
 
 
-TEXT_GROUPS = set()  # groups that need the query/title columns in the frame (text features use their own cache)
+def add_text_all(df):
+    """All text features, including the lemma overlap (for the ablation record)."""
+    from src.text_features import TEXT_FEATURES, load_text_features
+
+    return _merge_cached(df, load_text_features(_part(df)), TEXT_FEATURES)
+
+
+def add_embeddings(df):
+    """Cosine of query and title sentence embeddings (see src/embeddings.py)."""
+    from src.embeddings import load_embedding_features
+
+    return _merge_cached(df, load_embedding_features(_part(df)), ["emb_cos", "emb_cos_rank"])
+
+
+TEXT_GROUPS = set()  # groups that need query/title in the frame (text and embeddings use their own caches)
 
 GROUPS = {
-    "text": add_text,
     "raw": add_raw,
     "search_pctr": add_search_pctr,
     "search_item": add_search_item,
     "search_user": add_search_user,
+    "user_item": add_user_item,
+    "text": add_text,
+    "text_all": add_text_all,
+    "emb": add_embeddings,
 }
 
 
