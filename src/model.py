@@ -11,12 +11,14 @@ DEFAULT_PARAMS = {
     # Linear gain as in the competition metric. LightGBM's default is 2^label - 1,
     # which would weight a contact (3) as 7 instead of 3.
     "label_gain": [0, 1, 2, 3],
-    # Small, strongly regularized trees: with 63 leaves the model stopped after
-    # 28 iterations at 0.2689; with 15 leaves it reaches ~0.276 (stage 1, step "params").
-    # Clicks are rare and noisy, so large trees mostly fit noise.
-    "learning_rate": 0.05,
-    "num_leaves": 15,
-    "min_data_in_leaf": 1000,
+    # Small, strongly regularized trees: clicks are rare and noisy, so large
+    # trees mostly fit noise. Stage 1 (raw features): 63 leaves 0.2689, 15 leaves
+    # 0.2764. Stage 2 (raw + search_item + text, 3 seeds): 7 leaves beat 15 by
+    # +0.0015 [+0.0003, +0.0027], 31 leaves were -0.0009. Runs logged before this
+    # change with params "default" used 15 leaves, min_data_in_leaf 1000, lr 0.05.
+    "learning_rate": 0.02,
+    "num_leaves": 7,
+    "min_data_in_leaf": 2000,
     "feature_fraction": 0.8,
     "bagging_fraction": 0.8,
     "bagging_freq": 1,
