@@ -12,6 +12,7 @@ MAX_HOURS_IN_WINDOW = 192.0  # max observed in both train and test: 7-day window
 SPLITS = {
     "main": ([0, 1, 2], [3, 4]),     # main scheme: 3 days to train, 2 to validate
     "gap": ([0, 1], [4]),            # 2-day gap between train and validation, like the 3-day gap before test
+    "two_days": ([1, 2], [3, 4]),    # less training data: how does the best iteration scale with data size?
 }
 
 
