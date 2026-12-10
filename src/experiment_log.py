@@ -17,7 +17,8 @@ def git_hash():
     def run(*args):
         return subprocess.run(["git", *args], cwd=config.REPO_DIR, capture_output=True, text=True).stdout.strip()
     commit = run("rev-parse", "--short", "HEAD") or "no-commit"
-    dirty = run("status", "--porcelain", "--untracked-files=no")
+    # the log itself changes with every run, so it does not count as a code change
+    dirty = run("status", "--porcelain", "--untracked-files=no", "--", ".", ":!experiments/results.csv")
     return commit + ("+dirty" if dirty else "")
 
 
