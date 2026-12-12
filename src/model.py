@@ -65,6 +65,7 @@ CATBOOST_PARAMS = {
     "random_seed": SEED,
     "thread_count": -1,
     "verbose": 200,
+    "allow_writing_files": False,  # no catboost_info/ folder with training logs
 }
 
 
