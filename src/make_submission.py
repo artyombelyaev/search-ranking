@@ -1,9 +1,10 @@
 """Build the submission from scratch: train on all train days, score test, pack.
 
 Run:
-  python -m src.make_submission --attempt 1       # writes submissions/attempt_01-top10.txt
+  python -m src.make_submission --attempt 2       # writes submissions/attempt_02-top10.txt
   python -m src.make_submission --check           # same pipeline on days 0-2 -> 3-4, prints val NDCG@10
-  add --model catboost to use CatBoost YetiRank instead of LightGBM (documented experiment, not the final model)
+  add --model lgb for LightGBM lambdarank (attempt 01). The default is CatBoost YetiRank (attempt 02):
+  equal to LightGBM on validation within noise, better on the leaderboard.
 
 The full CSV goes to submissions/submission_NN.csv (not committed, too large);
 the packed top-10 file is small and is committed.
@@ -32,7 +33,7 @@ FINAL_GROUPS = ("raw", "search_item", "text")
 ITERATIONS = {"lgb": {"val": 900, "final": 1500}, "catboost": {"val": 250, "final": 420}}
 
 
-def fit_predict(train_df, score_df, iterations, model_type="lgb"):
+def fit_predict(train_df, score_df, iterations, model_type="catboost"):
     train_part, features = build_features(train_df, FINAL_GROUPS)
     score_part, _ = build_features(score_df, FINAL_GROUPS)
     missing = score_part[features].isna().all()
@@ -45,7 +46,7 @@ def fit_predict(train_df, score_df, iterations, model_type="lgb"):
     return score_part, model.predict(score_part[features])
 
 
-def check(model_type="lgb"):
+def check(model_type="catboost"):
     """The submission pipeline on the validation split: must match the validation runs."""
     train_part, val_part = split(data.load("train"), "main")
     val_part = freeze_history(val_part, first_day=3)
@@ -67,7 +68,7 @@ def validate_submission(submission):
     assert merged["score"].notna().all(), "some pairs of sample_submission have no score"
 
 
-def make(attempt, model_type="lgb"):
+def make(attempt, model_type="catboost"):
     packed = config.SUBMISSIONS_DIR / f"attempt_{attempt:02d}-top10.txt"
     full = config.SUBMISSIONS_DIR / f"submission_{attempt:02d}.csv"
     if packed.exists():
@@ -90,7 +91,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--attempt", type=int)
     parser.add_argument("--check", action="store_true")
-    parser.add_argument("--model", default="lgb", choices=["lgb", "catboost"])
+    parser.add_argument("--model", default="catboost", choices=["lgb", "catboost"])
     args = parser.parse_args()
     if args.check:
         check(args.model)
