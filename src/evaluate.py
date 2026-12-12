@@ -7,7 +7,7 @@ from src import config, data
 from src.experiment_log import log_run
 from src.features import build_features
 from src.metrics import bootstrap_ci, ndcg_per_search, paired_bootstrap_diff
-from src.model import DEFAULT_PARAMS, train_ranker
+from src.model import CATBOOST_PARAMS, DEFAULT_PARAMS, best_iteration, predict, train_catboost, train_ranker
 from src.validation import SPLITS, freeze_history, per_day_ndcg, split
 
 RUNS_DIR = config.CACHE_DIR / "runs"  # per-search NDCG of every run, for paired comparisons
@@ -17,8 +17,12 @@ def load_per_search(name):
     return pd.read_parquet(RUNS_DIR / f"{name}.parquet")["ndcg"]
 
 
+def load_scores(name):
+    return pd.read_parquet(RUNS_DIR / f"{name}_scores.parquet")
+
+
 def log_scores(name, description, val_df, scores, split_name, frozen, base_name=None,
-               n_features=None, params=None, best_iteration=None, train_seconds=None):
+               n_features=None, params=None, best_iteration=None, train_seconds=None, save_scores=False):
     """Compute NDCG@10 with a bootstrap CI, save per-search values and append to results.csv.
 
     If base_name is given, also report the paired bootstrap CI of the difference
@@ -30,6 +34,10 @@ def log_scores(name, description, val_df, scores, split_name, frozen, base_name=
 
     RUNS_DIR.mkdir(parents=True, exist_ok=True)
     per_search.to_frame().to_parquet(RUNS_DIR / f"{name}.parquet")
+    if save_scores:  # row-level validation scores, needed to blend models later
+        pd.DataFrame({"search_id": val_df["search_id"].to_numpy(), "item_id": val_df["item_id"].to_numpy(),
+                      "target": val_df["target"].to_numpy(), "day": val_df["day"].to_numpy(),
+                      "score": scores}).to_parquet(RUNS_DIR / f"{name}_scores.parquet", index=False)
 
     diff = {}
     if base_name is not None:
@@ -68,16 +76,23 @@ def prepare_split(split_name="main", frozen=True, groups=("raw",), text=False, e
     return train_part, val_part, features
 
 
-def run_lgb(name, description, train_part, val_part, features, split_name="main", frozen=True,
-            params=None, base_name=None):
-    """Train lambdarank with early stopping on validation and log the result."""
+def run_model(name, description, train_part, val_part, features, split_name="main", frozen=True,
+              params=None, base_name=None, model_type="lgb", cat_features=(), save_scores=False):
+    """Train a ranker (LightGBM lambdarank or CatBoost YetiRank) with early stopping on validation, log it."""
     start = time.time()
-    model = train_ranker(train_part, features, valid_df=val_part, params=params)
+    if model_type == "lgb":
+        model = train_ranker(train_part, features, valid_df=val_part, params=params)
+        defaults = DEFAULT_PARAMS
+    else:
+        model = train_catboost(train_part, features, cat_features, valid_df=val_part, params=params)
+        defaults = CATBOOST_PARAMS
     seconds = round(time.time() - start, 1)
-    scores = model.predict(val_part[features], num_iteration=model.best_iteration)
-    changed_params = {k: v for k, v in {**DEFAULT_PARAMS, **(params or {})}.items()
-                      if DEFAULT_PARAMS.get(k) != v}
+    scores = predict(model, val_part, features)
+    changed = {k: v for k, v in {**defaults, **(params or {})}.items() if defaults.get(k) != v}
+    logged_params = {"model": model_type, **changed} if model_type != "lgb" else (changed or "default")
+    if cat_features:
+        logged_params = {**logged_params, "cat_features": sorted(set(cat_features) & set(features))}
     log_scores(name, description, val_part, scores, split_name, frozen, base_name=base_name,
-               n_features=len(features), params=changed_params or "default",
-               best_iteration=model.best_iteration, train_seconds=seconds)
+               n_features=len(features), params=logged_params, best_iteration=best_iteration(model),
+               train_seconds=seconds, save_scores=save_scores)
     return model, scores

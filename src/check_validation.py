@@ -22,7 +22,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 from src import config, data
-from src.evaluate import log_scores, prepare_split, run_lgb
+from src.evaluate import log_scores, prepare_split, run_model
 from src.features import build_features
 from src.metrics import bootstrap_ci, ndcg_per_search
 from src.model import train_ranker
@@ -42,15 +42,15 @@ def params():
         "leaves7_lr002": {"num_leaves": 7, "min_data_in_leaf": 2000, "learning_rate": 0.02},
     }
     for name, values in grid.items():
-        run_lgb(f"raw_main_{name}", f"raw features, tree size check: {name}", train_part, val_part,
+        run_model(f"raw_main_{name}", f"raw features, tree size check: {name}", train_part, val_part,
                 features, params=values)
 
 
 def baseline():
     train_part, val_part, features = prepare_split("main", frozen=True)
     log_scores("pctr_main", "pctr as the score", val_part, val_part.pctr.to_numpy(), "main", True)
-    model, _ = run_lgb("raw_main_frozen", "LightGBM lambdarank on raw features",
-                       train_part, val_part, features, base_name="pctr_main")
+    model, _ = run_model("raw_main_frozen", "LightGBM lambdarank on raw features",
+                         train_part, val_part, features, base_name="pctr_main")
 
     # The same model on validation without the imitation: how much does it matter?
     _, val_plain, _ = prepare_split("main", frozen=False)
@@ -62,7 +62,7 @@ def baseline():
 def seeds():
     train_part, val_part, features = prepare_split("main", frozen=True)
     for seed in [1, 2, 3]:
-        run_lgb(f"raw_main_frozen_seed{seed}", f"raw features, seed {seed}", train_part, val_part,
+        run_model(f"raw_main_frozen_seed{seed}", f"raw features, seed {seed}", train_part, val_part,
                 features, params={"seed": seed}, base_name="raw_main_frozen")
 
 
@@ -74,7 +74,7 @@ def gap():
     for train_day in [3, 2, 1, 0]:
         train_part, _ = build_features(df[df.day == train_day].reset_index(drop=True))
         name = f"raw_day{train_day}_to_day4"
-        _, scores = run_lgb(name, f"train on day {train_day} only, validate on day 4 (gap {3 - train_day} days)",
+        _, scores = run_model(name, f"train on day {train_day} only, validate on day 4 (gap {3 - train_day} days)",
                             train_part, val_part, features, split_name=f"day{train_day}->4", frozen=False)
         per_search = ndcg_per_search(val_part.search_id, val_part.item_id, val_part.target, scores)
         low, high, _ = bootstrap_ci(per_search)

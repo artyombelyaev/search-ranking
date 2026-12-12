@@ -52,3 +52,57 @@ def train_ranker(train_df, features, valid_df=None, params=None, num_boost_round
         callbacks.append(lgb.early_stopping(early_stopping_rounds, verbose=False))
     return lgb.train(params, train_set, num_boost_round=num_boost_round,
                      valid_sets=valid_sets, callbacks=callbacks)
+
+
+# CatBoost YetiRank: the same idea as lambdarank (learn the order inside a
+# search), built on symmetric trees. Early stopping uses CatBoost's NDCG@10 with
+# linear gain (type=Base) and log2 position discount, which matches our metric.
+CATBOOST_PARAMS = {
+    "loss_function": "YetiRank",
+    "eval_metric": "NDCG:top=10;type=Base;denominator=LogPosition",
+    "learning_rate": 0.05,
+    "depth": 6,
+    "random_seed": SEED,
+    "thread_count": -1,
+    "verbose": 200,
+}
+
+
+def _pool(df, features, cat_features):
+    from catboost import Pool
+
+    return Pool(df[features], label=df["target"], group_id=df["search_id"].to_numpy(),
+                cat_features=[f for f in features if f in cat_features])
+
+
+def train_catboost(train_df, features, cat_features=(), valid_df=None, params=None, iterations=3000,
+                   early_stopping_rounds=100):
+    """CatBoost counterpart of train_ranker, with the same data handling.
+
+    cat_features are passed to CatBoost as categorical: it encodes them with
+    ordered target statistics instead of treating the code as a number.
+    """
+    from catboost import CatBoost
+
+    params = {**CATBOOST_PARAMS, **(params or {}), "iterations": iterations}
+    model = CatBoost(params)
+    eval_set = None
+    if valid_df is not None:
+        eval_set = _pool(drop_searches_without_actions(valid_df), features, cat_features)
+        params["early_stopping_rounds"] = early_stopping_rounds
+        model = CatBoost({**params, "use_best_model": True})
+    model.fit(_pool(drop_searches_without_actions(train_df), features, cat_features), eval_set=eval_set)
+    return model
+
+
+def predict(model, df, features):
+    """Scores of a trained LightGBM or CatBoost ranker (best iteration if early stopping was used)."""
+    if isinstance(model, lgb.Booster):
+        return model.predict(df[features], num_iteration=model.best_iteration)
+    return model.predict(df[features])
+
+
+def best_iteration(model):
+    if isinstance(model, lgb.Booster):
+        return model.best_iteration
+    return model.get_best_iteration()
