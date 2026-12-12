@@ -9,8 +9,10 @@ import numpy as np
 
 # Raw columns as given. category is the same for the whole search, so it can
 # only change the order together with other features. location_id and day are
-# left out: location is a code without order, and test days (8-12) never
-# appear in train (0-4).
+# left out. location_id is also the same for every item of a search (it is the
+# location of the search, not of the item), and as a number it is a code without
+# order; CatBoost with location_id as categorical gave -0.0010 [-0.0022, +0.0002].
+# Test days (8-12) never appear in train (0-4).
 RAW_FEATURES = [
     "pctr",
     "price",
