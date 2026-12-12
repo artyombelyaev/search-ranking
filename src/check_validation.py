@@ -10,6 +10,7 @@ Steps:
              drop as the gap between train and validation grows?
   stress   - the baseline model on validation with history frozen k extra days
              earlier (k = 0..4): how sensitive is it to the test-time drift?
+  imitation - frozen-history imitation on train vs the real test, day by day
 All runs are appended to experiments/results.csv.
 """
 import sys
@@ -25,7 +26,7 @@ from src.evaluate import log_scores, prepare_split, run_lgb
 from src.features import build_features
 from src.metrics import bootstrap_ci, ndcg_per_search
 from src.model import train_ranker
-from src.validation import freeze_history
+from src.validation import HOURS_SINCE_COLUMNS, freeze_history
 
 FIG_DIR = config.EXPERIMENTS_DIR / "figures"
 
@@ -103,6 +104,29 @@ def stress():
           "Raw model under stronger history freezing", "stress_frozen_history.png")
 
 
+def imitation():
+    """Does the frozen-history imitation reproduce the real test distribution?
+
+    Test day d has its history frozen k = d - 8 days ago. We shift all train
+    rows (unfrozen history) by 24 * k hours with the same window cut as on
+    validation and compare quantiles and the share of missing values with
+    the real test day d.
+    """
+    col = "user_logcat_hours_since_view"
+    train = data.load("train", columns=["day", *HOURS_SINCE_COLUMNS])
+    test = data.load("test", columns=["day", col])
+    rows = []
+    for k in range(5):
+        imitated = freeze_history(train.assign(day=0), first_day=0, extra_days=k)[col]
+        real = test.loc[test.day == 8 + k, col]
+        for name, values in [("imitation", imitated), ("test", real)]:
+            q = values.quantile([0.25, 0.5, 0.75, 0.9])
+            rows.append({"test_day": 8 + k, "k": k, "source": name, "nan_share": values.isna().mean(),
+                         "p25": q[0.25], "p50": q[0.5], "p75": q[0.75], "p90": q[0.9]})
+    table = pd.DataFrame(rows)
+    print(table.round(3).to_string(index=False))
+
+
 def _plot(x, table, xlabel, title, filename):
     FIG_DIR.mkdir(parents=True, exist_ok=True)
     fig, ax = plt.subplots(figsize=(6, 4))
@@ -115,7 +139,8 @@ def _plot(x, table, xlabel, title, filename):
     plt.close(fig)
 
 
-STEPS = {"params": params, "baseline": baseline, "seeds": seeds, "gap": gap, "stress": stress}
+STEPS = {"params": params, "baseline": baseline, "seeds": seeds, "gap": gap, "stress": stress,
+         "imitation": imitation}
 
 if __name__ == "__main__":
     for step in sys.argv[1:] or list(STEPS):
