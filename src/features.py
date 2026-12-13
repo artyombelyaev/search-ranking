@@ -140,6 +140,13 @@ def add_popularity(df):
     return _merge_cached(df, load_popularity(_part(df)), POPULARITY_FEATURES)
 
 
+def add_neighbors(df):
+    """The title compared with the other titles of the search (see src/neighbor_features.py)."""
+    from src.neighbor_features import NEIGHBOR_FEATURES, load_neighbor_features
+
+    return _merge_cached(df, load_neighbor_features(_part(df)), NEIGHBOR_FEATURES)
+
+
 TEXT_GROUPS = set()  # groups that need query/title in the frame (text and embeddings use their own caches)
 
 GROUPS = {
@@ -152,6 +159,7 @@ GROUPS = {
     "text_all": add_text_all,
     "emb": add_embeddings,
     "popularity": add_popularity,
+    "neighbors": add_neighbors,
 }
 
 
