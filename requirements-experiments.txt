@@ -1,0 +1,8 @@
+# Only for experiment scripts that are not part of the final pipeline:
+# figures (src/eda.py, src/check_validation.py), embeddings (src/embeddings.py)
+# and the cross-encoder (src/cross_encoder.py).
+-r requirements.txt
+matplotlib==3.11.2
+torch==2.11.0
+sentence-transformers==5.2.2
+transformers==5.27.0
