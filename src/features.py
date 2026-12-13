@@ -133,6 +133,13 @@ def add_embeddings(df):
     return _merge_cached(df, load_embedding_features(_part(df)), ["emb_cos", "emb_cos_rank"])
 
 
+def add_popularity(df):
+    """How often the item and the query were shown that day (see src/popularity.py)."""
+    from src.popularity import POPULARITY_FEATURES, load_popularity
+
+    return _merge_cached(df, load_popularity(_part(df)), POPULARITY_FEATURES)
+
+
 TEXT_GROUPS = set()  # groups that need query/title in the frame (text and embeddings use their own caches)
 
 GROUPS = {
@@ -144,6 +151,7 @@ GROUPS = {
     "text": add_text,
     "text_all": add_text_all,
     "emb": add_embeddings,
+    "popularity": add_popularity,
 }
 
 
