@@ -38,7 +38,8 @@ def main():
 
     groups = args.groups.split(",")
     params = json.loads(args.params)
-    df = data.load("train", text=any(g in TEXT_GROUPS for g in groups))
+    added = list(filter(None, args.add.split(",")))
+    df = data.load("train", text=any(g in TEXT_GROUPS for g in groups) or bool(set(added) & {"query", "title"}))
     train_raw, val_raw = split(df, args.split)
     del df
     first_val_day = min(SPLITS[args.split][1])
@@ -46,7 +47,7 @@ def main():
     train_part, features = build_features(train_raw, groups)
     val_part, _ = build_features(freeze_history(val_raw, first_val_day), groups)
     drop = set(filter(None, args.drop.split(",")))
-    features = [f for f in features if f not in drop] + list(filter(None, args.add.split(",")))
+    features = [f for f in features if f not in drop] + added
     cat_features = tuple(filter(None, args.cat.split(",")))
     seed_key = "seed" if args.model == "lgb" else "random_seed"
     extra = {"model_type": args.model, "cat_features": cat_features, "save_scores": args.save_scores}
