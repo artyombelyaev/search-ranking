@@ -145,6 +145,13 @@ Val здесь - тот же пайплайн, обученный на днях 
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ```
 
+`requirements.txt` - всё, что нужно итоговому пайплайну: сабмит, `--check` и тесты. Для экспериментов с эмбеддингами
+и кросс-энкодером (PyTorch, transformers) и для графиков есть второй файл:
+
+```bash
+.venv/bin/pip install -r requirements-experiments.txt
+```
+
 Файлы организаторов (`train.csv.gz`, `test.csv.gz`, `sample_submission.csv`, `pack_submission.py`) положите в `data/`
 или укажите папку в переменной `DATA_DIR`.
 
@@ -175,18 +182,22 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 ## Структура
 
+Итоговый пайплайн:
+
 - `src/config.py` - пути и константы.
 - `src/data.py` - загрузка CSV с компактными типами и parquet-кэш.
 - `src/metrics.py` - NDCG@10 по правилам соревнования, бутстреп по выдачам.
 - `src/validation.py` - сплиты по дням и имитация замороженной истории.
-- `src/features.py` - группы признаков: исходные, относительно выдачи, текст, эмбеддинги, популярность, соседи по выдаче.
+- `src/features.py` - группы признаков: исходные, относительно выдачи, текст, а также группы из экспериментов.
 - `src/text_features.py` - леммы, BM25, символьный TF-IDF, совпадение чисел и размеров.
-- `src/embeddings.py` - косинус эмбеддингов rubert-tiny-turbo (в финальную модель не входит).
-- `src/popularity.py` - популярность объявления и запроса за день (в финальную модель не входит).
-- `src/neighbor_features.py` - заголовок среди соседей по выдаче (в финальную модель не входит).
-- `src/cross_encoder.py` - кросс-энкодер для пары «запрос, заголовок» и его бленд с CatBoost (в финальную модель не входит).
 - `src/model.py` - обучение LightGBM и CatBoost.
-- `src/evaluate.py`, `src/experiment_log.py` - прогон на валидации и запись в `results.csv`.
+- `src/evaluate.py`, `src/experiment_log.py` - оценка на валидации и запись в `results.csv`.
+- `src/make_submission.py` - весь путь до сабмита.
+- `tests/test_metrics.py` - тесты метрики на примерах, посчитанных вручную.
+- `submissions/` - отправленные файлы top-10.
+
+Эксперименты:
+
 - `src/run_experiment.py` - запуск эксперимента из командной строки.
 - `src/summary.py` - сравнение двух прогонов по средним сидов, парный бутстреп.
 - `src/eda.py` - факты о данных и бейзлайны.
@@ -194,11 +205,12 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 - `src/adversarial.py` - adversarial validation с контролем «день 3 против дня 4».
 - `src/check_catboost.py` - как YetiRank использует метки.
 - `src/blend.py` - бленд рангов двух моделей внутри выдачи.
-- `src/make_submission.py` - весь путь до сабмита.
-- `tests/test_metrics.py` - тесты метрики на примерах, посчитанных вручную.
+- `src/embeddings.py` - косинус эмбеддингов rubert-tiny-turbo.
+- `src/popularity.py` - популярность объявления и запроса за день.
+- `src/neighbor_features.py` - заголовок среди соседей по выдаче.
+- `src/cross_encoder.py` - кросс-энкодер для пары «запрос, заголовок» и его бленд с CatBoost.
 - `experiments/results.csv` - все прогоны; `experiments/figures/` - графики.
 - `EXPERIMENTS.md` - журнал гипотез и решений.
-- `submissions/` - отправленные файлы top-10.
 
 ## Библиотеки и модели
 
