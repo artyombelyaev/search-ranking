@@ -9,6 +9,7 @@ pymorphy3==2.0.6
 pymorphy3-dicts-ru==2.4.417150.4580142
 catboost==1.2.10
 pytest==8.4.2
-# only for src/embeddings.py: an experiment that is not part of the final model
+# only for src/embeddings.py and src/cross_encoder.py: experiments that are not part of the final model
 torch==2.11.0
 sentence-transformers==5.2.2
+transformers==5.27.0

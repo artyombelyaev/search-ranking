@@ -64,7 +64,7 @@ def main():
         stressed, _ = build_features(freeze_history(val_raw, first_val_day, extra_days=STRESS_DAYS), groups)
         scores = predict(model, stressed, features)
         log_scores(f"{args.name}_stress{STRESS_DAYS}", f"{description} | history frozen {STRESS_DAYS} extra days",
-                   stressed, scores, args.split, True, base_name=args.name)
+                   stressed, scores, args.split, True, base_name=args.name, save_scores=args.save_scores)
 
 
 if __name__ == "__main__":
