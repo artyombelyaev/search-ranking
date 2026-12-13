@@ -16,8 +16,8 @@ On validation only searches with an action are scored: the metric ignores the re
 Steps (one at a time, the machine has 8 GB):
   python -m src.cross_encoder bench        # speed on ~2000 pairs, estimate of the total time
   python -m src.cross_encoder train        # fine-tune and save to cache/cross_encoder/
-  python -m src.cross_encoder score val    # cache/runs/ce_scores.parquet
-  python -m src.cross_encoder score test   # cache/ce_test_scores.parquet
+  python -m src.cross_encoder score val    # cache/runs/<RUN>_scores.parquet
+  python -m src.cross_encoder score test   # cache/<RUN>_test_scores.parquet
   python -m src.cross_encoder blend        # rank blend with cb on validation, weights 0.1/0.2/0.3
   python -m src.cross_encoder stress W     # the blend with weight W on validation frozen 4 extra days
   python -m src.cross_encoder submit W N   # blend with weight W on test -> submissions/attempt_NN-top10.txt
@@ -32,15 +32,20 @@ from src import config, data
 from src.text_features import normalize
 
 MODEL_NAME = "sergeyzh/rubert-tiny-turbo"
-MODEL_DIR = config.CACHE_DIR / "cross_encoder"
-TEST_SCORES_PATH = config.CACHE_DIR / "ce_test_scores.parquet"
+# The first run used lr 1e-4 and collapsed to an almost constant score (AUC 0.546
+# even on its own training pairs); it is logged as "ce". The current run is "ce_lr3e5".
+RUN = "ce_lr3e5"
+MODEL_DIR = config.CACHE_DIR / RUN
+TEST_SCORES_PATH = config.CACHE_DIR / f"{RUN}_test_scores.parquet"
 TRAIN_DAYS = (0, 1, 2)
 VAL_DAYS = (3, 4)
 MAX_LENGTH = 48
 NEG_PER_POS = 4
 TRAIN_BATCH = 64
 SCORE_BATCH = 512
-LEARNING_RATE = 1e-4
+LEARNING_RATE = 3e-5
+HOLDOUT_SHARE = 0.05  # searches of days 0-2 kept out of training to watch the held-out AUC
+LOG_EVERY = 400
 WARMUP_SHARE = 0.1
 
 
@@ -76,8 +81,11 @@ def _load_model(path):
     return tokenizer, model.to(_device())
 
 
-def fit(queries, titles, labels, tokenizer, model):
+def fit(queries, titles, labels, tokenizer, model, holdout=None):
+    """One epoch. Every LOG_EVERY steps prints the mean loss and, if holdout = (queries, titles, labels)
+    is given, the AUC on it. Returns the curve as a list of (step, mean loss, held-out AUC)."""
     import torch
+    from sklearn.metrics import roc_auc_score
 
     torch.manual_seed(config.SEED)
     device = model.device
@@ -90,6 +98,7 @@ def fit(queries, titles, labels, tokenizer, model):
     loss_fn = torch.nn.BCEWithLogitsLoss()
     model.train()
     start = time.time()
+    curve, losses = [], []
     for step, a in enumerate(range(0, len(labels), TRAIN_BATCH)):
         b = a + TRAIN_BATCH
         batch = tokenizer(queries[a:b], titles[a:b], truncation=True, max_length=MAX_LENGTH, padding=True,
@@ -100,10 +109,18 @@ def fit(queries, titles, labels, tokenizer, model):
         optimizer.step()
         schedule.step()
         optimizer.zero_grad()
-        if step % 200 == 0:
-            print(f"step {step}/{n_steps} loss {loss.item():.4f} {time.time() - start:.0f} s", flush=True)
+        losses.append(loss.item())
+        if (step + 1) % LOG_EVERY == 0 or step + 1 == n_steps:
+            auc = np.nan
+            if holdout is not None:
+                model.eval()
+                auc = roc_auc_score(holdout[2], score(holdout[0], holdout[1], tokenizer, model))
+                model.train()
+            curve.append((step + 1, float(np.mean(losses[-LOG_EVERY:])), float(auc)))
+            print(f"step {step + 1}/{n_steps} mean loss {curve[-1][1]:.4f} held-out AUC {auc:.4f} "
+                  f"{time.time() - start:.0f} s", flush=True)
     model.eval()
-    return model
+    return curve
 
 
 def score(queries, titles, tokenizer, model):
@@ -153,13 +170,18 @@ def train():
     df = _train_part()
     pairs, labels = training_pairs(df)
     del df
-    print(f"training pairs {len(labels)}, positive {labels.mean():.1%}")
+    searches = pairs["search_id"].drop_duplicates()
+    held = set(searches.sample(frac=HOLDOUT_SHARE, random_state=config.SEED))
+    is_held = pairs["search_id"].isin(held).to_numpy()
+    print(f"training pairs {(~is_held).sum()}, held-out pairs {is_held.sum()}, positive {labels.mean():.1%}")
     tokenizer, model = _load_model(MODEL_NAME)
-    q, t = _texts(pairs)
-    fit(q, t, labels, tokenizer, model)
+    q, t = _texts(pairs[~is_held])
+    hq, ht = _texts(pairs[is_held])
+    curve = fit(q, t, labels[~is_held], tokenizer, model, holdout=(hq, ht, labels[is_held]))
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
     model.save_pretrained(MODEL_DIR)
     tokenizer.save_pretrained(MODEL_DIR)
+    pd.DataFrame(curve, columns=["step", "mean_loss", "holdout_auc"]).to_csv(MODEL_DIR / "curve.csv", index=False)
 
 
 def score_part(part):
@@ -178,7 +200,7 @@ def score_part(part):
     out = df[keep].assign(score=scores)
     if part == "val":  # same layout as the validation scores of other runs, for the blend
         from src.evaluate import RUNS_DIR
-        out.to_parquet(RUNS_DIR / "ce_scores.parquet", index=False)
+        out.to_parquet(RUNS_DIR / f"{RUN}_scores.parquet", index=False)
     else:
         out.to_parquet(TEST_SCORES_PATH, index=False)
 
@@ -202,16 +224,16 @@ def rank_blend(cb_scores, ce_scores, weight):
 
 
 def _blend_name(weight):
-    return f"blend_cb_ce_w{int(round(weight * 100)):02d}"
+    return f"blend_cb_{RUN}_w{int(round(weight * 100)):02d}"
 
 
 def blend_validation():
     from src.evaluate import load_scores, log_scores
     from src.summary import compare, seed_names
 
-    ce = load_scores("ce")
-    log_scores("ce", "cross-encoder alone (rubert-tiny-turbo, days 0-2, one seed)", ce, ce["score"].to_numpy(),
-               "main", True, base_name=CB_RUN)
+    ce = load_scores(RUN)
+    log_scores(RUN, f"cross-encoder alone (rubert-tiny-turbo, days 0-2, lr {LEARNING_RATE}, one seed)", ce,
+               ce["score"].to_numpy(), "main", True, base_name=CB_RUN)
     for weight in BLEND_WEIGHTS:
         name = _blend_name(weight)
         # the cross-encoder has one seed; it is blended with each of the three CatBoost seeds
@@ -227,7 +249,7 @@ def blend_stress(weight):
     from src.evaluate import load_scores, log_scores
 
     # the cross-encoder reads only text, so its scores do not change when the history is frozen
-    frame, scores = rank_blend(load_scores(CB_STRESS_RUN), load_scores("ce"), weight)
+    frame, scores = rank_blend(load_scores(CB_STRESS_RUN), load_scores(RUN), weight)
     log_scores(f"{_blend_name(weight)}_stress4", f"blend w={weight} on validation frozen 4 extra days",
                frame, scores, "main", True, base_name=_blend_name(weight))
 
